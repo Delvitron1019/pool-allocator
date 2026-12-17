@@ -123,8 +123,14 @@ static void test_std_list_uses_the_pool() {
     using Alloc = pa::PoolAllocator<int>;
     std::list<int, Alloc> lst{Alloc(pool)};
 
+    // Baseline AFTER construction, not zero: some standard libraries (MSVC's,
+    // for one) allocate a sentinel node up front, while libstdc++ embeds the
+    // sentinel in the list object. Both are conforming, so the test measures
+    // the change rather than the absolute count.
+    const std::size_t base = pool.live();
+
     for (int i = 0; i < 50; ++i) lst.push_back(i);
-    CHECK(pool.live() > 0);           // nodes really came from the arena
+    CHECK(pool.live() == base + 50);  // every node came from the arena
     CHECK(lst.size() == 50);
 
     int sum = 0;
@@ -132,7 +138,7 @@ static void test_std_list_uses_the_pool() {
     CHECK(sum == 49 * 50 / 2);        // contents survived intact
 
     lst.clear();
-    CHECK(pool.live() == 0);          // every node went back
+    CHECK(pool.live() == base);       // every node went back
 }
 
 static void test_allocator_falls_back_when_exhausted() {
@@ -140,6 +146,7 @@ static void test_allocator_falls_back_when_exhausted() {
     pa::FixedBlockPool pool(64, 4);
     using Alloc = pa::PoolAllocator<int>;
     std::list<int, Alloc> lst{Alloc(pool)};
+    const std::size_t base = pool.live();  // see note above re: sentinel nodes
 
     for (int i = 0; i < 200; ++i) lst.push_back(i);
     CHECK(lst.size() == 200);
@@ -149,7 +156,7 @@ static void test_allocator_falls_back_when_exhausted() {
     CHECK(sum == 199 * 200 / 2);
 
     lst.clear();  // mixed pool/heap release must not corrupt anything
-    CHECK(pool.live() == 0);
+    CHECK(pool.live() == base);
 }
 
 static void test_allocator_equality() {
